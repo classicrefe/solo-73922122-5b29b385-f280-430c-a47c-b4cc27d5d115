@@ -1,0 +1,187 @@
+
+======================================================================
+0. 健康检查
+======================================================================
+>>> GET /api/health
+HTTP 200
+{
+    "ok": true,
+    "status": "ok",
+    "db": "/workspace/data/compose-demo.db"
+}
+
+======================================================================
+1. 种子全场快照（compose 首次启动自动载入：3 机 + 3 条环形接缝）
+======================================================================
+projectors: [(1, 0, 100), (2, 0, 100), (3, 0, 24)]
+seams      : [(1, 1, '1->2', -10, 10), (2, 2, '2->3', -10, 10), (3, 3, '3->1', -20, 20)]
+orders     : 0
+
+======================================================================
+2. 领单：机号1 上报当前档 50  →  期望 dispatch_gear=44（可行区间 [0,44]）
+======================================================================
+>>> POST /api/orders/dispatch
+HTTP 201
+{
+    "ok": true,
+    "message": "\u53d1\u5355\u6210\u529f\uff1a\u673a\u53f71 \u56fa\u5b9a\u6863\u4f4d 44",
+    "order": {
+        "id": 1,
+        "order_no": "WO-0001",
+        "machine_no": 1,
+        "current_level": 50,
+        "dispatch_gear": 44,
+        "distance": 6,
+        "feasible_lo": 0,
+        "feasible_hi": 44,
+        "status": "dispatched",
+        "already_issued": false,
+        "created_at": "2026-12-02 00:00:01",
+        "dispatched_at": "2026-12-02 00:00:01",
+        "completed_at": null
+    }
+}
+
+======================================================================
+3. 重领：同一机号再领  →  期望 200 already_issued=true，仍是 WO-0001 / 44
+======================================================================
+>>> POST /api/orders/dispatch
+HTTP 200
+{
+    "ok": true,
+    "message": "\u91cd\u9886\uff0c\u8fd4\u56de\u539f\u5355\uff08\u5df2\u53d1\u6863\u4f4d\u56fa\u5b9a\uff09",
+    "order": {
+        "id": 1,
+        "order_no": "WO-0001",
+        "machine_no": 1,
+        "current_level": 50,
+        "dispatch_gear": 44,
+        "distance": 6,
+        "feasible_lo": 0,
+        "feasible_hi": 44,
+        "status": "dispatched",
+        "already_issued": true,
+        "created_at": "2026-12-02 00:00:01",
+        "dispatched_at": "2026-12-02 00:00:01",
+        "completed_at": null
+    }
+}
+
+======================================================================
+4. 提交更正：接缝 #3（机号3→机号1）区间改为 [15,19]  →  期望 409 CORRECTION_REJECTED
+======================================================================
+>>> POST /api/seams/3/corrections
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "CORRECTION_REJECTED",
+        "message": "\u66f4\u6b63\u88ab\u9000\u56de\uff1a\u6309\u63d0\u4ea4\u65f6\u5df2\u53d1\u6863\u4f4d\uff0c\u5168\u90e8\u63a5\u7f1d\u5df2\u4e0d\u5b58\u5728\u5171\u540c\u89e3\uff1b\u539f\u63a5\u7f1d\u4e0e\u5de5\u5355\u7ee7\u7eed\u7167\u7528\u3002",
+        "details": {
+            "correction": {
+                "id": 1,
+                "correction_no": "CR-0001",
+                "target_seam_id": 3,
+                "new_a": 3,
+                "new_b": 1,
+                "new_dmin": 15,
+                "new_dmax": 19,
+                "reason": "curl demo: \u4e0e\u5df2\u53d144\u6863\u51b2\u7a81",
+                "status": "rejected",
+                "before": {
+                    "id": 3,
+                    "ordinal": 3,
+                    "a": 3,
+                    "b": 1,
+                    "dmin": -20,
+                    "dmax": 20,
+                    "version": 1
+                },
+                "after": {
+                    "a": 3,
+                    "b": 1,
+                    "dmin": 15,
+                    "dmax": 19
+                },
+                "reject_reason": "\u5dee\u5206\u7ea6\u675f\u56fe\u5b58\u5728\u8d1f\u6743\u73af\uff1a\u8fd9\u4e9b\u63a5\u7f1d\u4e0e\u5df2\u53d1\u56fa\u5b9a\u6863\u4f4d\u65e0\u6cd5\u540c\u65f6\u6ee1\u8db3",
+                "conflict": {
+                    "code": "NEGATIVE_CYCLE",
+                    "message": "\u5dee\u5206\u7ea6\u675f\u56fe\u5b58\u5728\u8d1f\u6743\u73af\uff1a\u8fd9\u4e9b\u63a5\u7f1d\u4e0e\u5df2\u53d1\u56fa\u5b9a\u6863\u4f4d\u65e0\u6cd5\u540c\u65f6\u6ee1\u8db3",
+                    "cycle_total_weight": -1,
+                    "cycle": [
+                        {
+                            "from": "\u673a\u53f73",
+                            "to": "\u673a\u53f71",
+                            "weight": 19,
+                            "constraint": "\u63a5\u7f1d#3 \u673a\u53f73\u2192\u673a\u53f71\uff1ax1\u2212x3\u226419"
+                        },
+                        {
+                            "from": "\u57fa\u51c6\u70b9Z(=0)",
+                            "to": "\u673a\u53f73",
+                            "weight": 24,
+                            "constraint": "\u6863\u4f4d\u4e0a\u9650\uff1a\u673a\u53f73\u226424"
+                        },
+                        {
+                            "from": "\u673a\u53f71",
+                            "to": "\u57fa\u51c6\u70b9Z(=0)",
+                            "weight": -44,
+                            "constraint": "\u5df2\u53d1\u56fa\u5b9a\uff1a\u673a\u53f71=44\uff08\u4e0b\u754c x\u226544\uff09"
+                        }
+                    ]
+                },
+                "snapshot": null,
+                "created_at": "2026-12-02 00:00:01",
+                "decided_at": "2026-12-02 00:00:01",
+                "applied_at": null
+            },
+            "conflict": {
+                "code": "NEGATIVE_CYCLE",
+                "message": "\u5dee\u5206\u7ea6\u675f\u56fe\u5b58\u5728\u8d1f\u6743\u73af\uff1a\u8fd9\u4e9b\u63a5\u7f1d\u4e0e\u5df2\u53d1\u56fa\u5b9a\u6863\u4f4d\u65e0\u6cd5\u540c\u65f6\u6ee1\u8db3",
+                "cycle_total_weight": -1,
+                "cycle": [
+                    {
+                        "from": "\u673a\u53f73",
+                        "to": "\u673a\u53f71",
+                        "weight": 19,
+                        "constraint": "\u63a5\u7f1d#3 \u673a\u53f73\u2192\u673a\u53f71\uff1ax1\u2212x3\u226419"
+                    },
+                    {
+                        "from": "\u57fa\u51c6\u70b9Z(=0)",
+                        "to": "\u673a\u53f73",
+                        "weight": 24,
+                        "constraint": "\u6863\u4f4d\u4e0a\u9650\uff1a\u673a\u53f73\u226424"
+                    },
+                    {
+                        "from": "\u673a\u53f71",
+                        "to": "\u57fa\u51c6\u70b9Z(=0)",
+                        "weight": -44,
+                        "constraint": "\u5df2\u53d1\u56fa\u5b9a\uff1a\u673a\u53f71=44\uff08\u4e0b\u754c x\u226544\uff09"
+                    }
+                ]
+            }
+        }
+    }
+}
+
+======================================================================
+5. 核对原接缝未被改动（仍为 [-20,20], version=1）
+======================================================================
+seam#1 ordinal=1 1->2 [-10,10] version=1
+seam#2 ordinal=2 2->3 [-10,10] version=1
+seam#3 ordinal=3 3->1 [-20,20] version=1
+
+======================================================================
+6. 核对原工单照用（WO-0001 机号1 固定 44，dispatched）
+======================================================================
+WO-0001 machine=1 current=50 gear=44 status=dispatched
+
+======================================================================
+7. 更正单留痕（status=rejected，含负环解释）
+======================================================================
+CR-0001 target=seam#3 after=[15,19] status=rejected
+  cycle_total_weight = -1
+   - 接缝#3 机号3→机号1：x1−x3≤19 weight= 19
+   - 档位上限：机号3≤24 weight= 24
+   - 已发固定：机号1=44（下界 x≥44） weight= -44
+
+完成。浏览器打开 http://127.0.0.1:8000/docs 可在 Swagger UI 中手动复现以上每一步。

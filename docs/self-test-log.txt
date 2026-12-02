@@ -1,0 +1,435 @@
+使用 Python: /tmp/domevenv/bin/python (Python 3.11.2)
+==================== 1/4 求解器单元测试 ====================
+test_correction_15_19_conflicts_with_fixed_44_negative_cycle_minus_1 (tests.test_solver.TestHeadlineDemoNumbers.test_correction_15_19_conflicts_with_fixed_44_negative_cycle_minus_1) ... ok
+test_correction_15_20_is_compatible_and_forces_rest (tests.test_solver.TestHeadlineDemoNumbers.test_correction_15_20_is_compatible_and_forces_rest) ... ok
+test_correction_is_globally_feasible_without_the_order (tests.test_solver.TestHeadlineDemoNumbers.test_correction_is_globally_feasible_without_the_order) ... ok
+test_dispatch_picks_44_when_current_is_50 (tests.test_solver.TestHeadlineDemoNumbers.test_dispatch_picks_44_when_current_is_50) ... ok
+test_chain_tightens_projection_interval (tests.test_solver.TestIntervalClamp.test_chain_tightens_projection_interval) ... ok
+test_fixed_machine_is_singleton (tests.test_solver.TestIntervalClamp.test_fixed_machine_is_singleton) ... ok
+test_single_machine_clamps_to_range (tests.test_solver.TestIntervalClamp.test_single_machine_clamps_to_range) ... ok
+test_feasible_triangle_ring_has_integer_solution (tests.test_solver.TestRingSeams.test_feasible_triangle_ring_has_integer_solution) ... ok
+test_inconsistent_ring_is_detected_as_negative_cycle (tests.test_solver.TestRingSeams.test_inconsistent_ring_is_detected_as_negative_cycle) ... ok
+test_ring_with_offsets_and_narrow_range (tests.test_solver.TestRingSeams.test_ring_with_offsets_and_narrow_range) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.003s
+
+OK
+==================== 2/4 API 流程测试 (pytest) ====================
+============================= test session starts ==============================
+platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /tmp/domevenv/bin/python
+cachedir: .pytest_cache
+rootdir: /workspace
+plugins: anyio-4.16.0
+collecting ... collected 5 items
+
+tests/test_api_flow.py::test_health_and_docs PASSED                      [ 20%]
+tests/test_api_flow.py::test_headline_dispatch_then_rejected_correction PASSED [ 40%]
+tests/test_api_flow.py::test_compatible_correction_applies_and_rest_dispatch_forced PASSED [ 60%]
+tests/test_api_flow.py::test_no_solution_dispatch_creates_nothing PASSED [ 80%]
+tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
+
+=============================== warnings summary ===============================
+../tmp/domevenv/lib/python3.11/site-packages/fastapi/testclient.py:1
+  /tmp/domevenv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========================= 5 passed, 1 warning in 1.85s =========================
+==================== 3/4 启动真实 uvicorn (port 8123) ====================
+{"ok":true,"status":"ok","db":"/workspace/data/selftest.db"}
+==================== 4/4 HTTP 脚本：演示 / E2E / 并发 ====================
+==============================================================================
+球幕调光发单服务 · /docs 剧情演示
+目标：领单固定 1 号机 44 档 → 提交收紧环形接缝的更正 → 服务退回(409)
+服务地址：http://127.0.0.1:8123  交互文档：http://127.0.0.1:8123/docs
+==============================================================================
+[0] GET /api/health → 200 {
+  "ok": true,
+  "status": "ok",
+  "db": "/workspace/data/selftest.db"
+}
+
+==============================================================================
+▶ 清空旧演示数据（/docs 中对应 POST /api/admin/reset）
+  POST /api/admin/reset
+  请求体：
+    {
+      "confirm": true
+    }
+  → 200 {
+  "ok": true,
+  "message": "全场数据已清空（投影机、接缝、工单、更正、作业）"
+}
+
+==============================================================================
+▶ 录入 3 台投影机的整数可调档位范围（POST /api/projectors/bulk）
+  POST /api/projectors/bulk
+  请求体：
+    {
+      "projectors": [
+        {
+          "machine_no": 1,
+          "lo": 0,
+          "hi": 100
+        },
+        {
+          "machine_no": 2,
+          "lo": 0,
+          "hi": 100
+        },
+        {
+          "machine_no": 3,
+          "lo": 0,
+          "hi": 24
+        }
+      ]
+    }
+  → 201，录入 3 台：
+  [
+    {
+      "machine_no": 1,
+      "lo": 0,
+      "hi": 100,
+      "created_at": "2026-12-01 23:51:27"
+    },
+    {
+      "machine_no": 2,
+      "lo": 0,
+      "hi": 100,
+      "created_at": "2026-12-01 23:51:27"
+    },
+    {
+      "machine_no": 3,
+      "lo": 0,
+      "hi": 24,
+      "created_at": "2026-12-01 23:51:27"
+    }
+  ]
+  ✅ 断言通过：投影机录入 3 台
+
+==============================================================================
+▶ 按顺序录入 3 条接缝（POST /api/seams/bulk）；第 3 条是 3→1 的环形闭合边
+  POST /api/seams/bulk
+  请求体：
+    {
+      "seams": [
+        {
+          "a": 1,
+          "b": 2,
+          "dmin": -10,
+          "dmax": 10
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "dmin": -10,
+          "dmax": 10
+        },
+        {
+          "a": 3,
+          "b": 1,
+          "dmin": -20,
+          "dmax": 20
+        }
+      ]
+    }
+  → 201
+    接缝#1 顺序1: 机号1→机号2 x2-x1 ∈ [-10, 10] (version 1)
+    接缝#2 顺序2: 机号2→机号3 x3-x2 ∈ [-10, 10] (version 1)
+    接缝#3 顺序3: 机号3→机号1 x1-x3 ∈ [-20, 20] (version 1)
+  ✅ 断言通过：接缝录入 3 条且顺序正确
+
+  环形闭合接缝为接缝 #3（机号3→机号1，[-20,20]）
+
+==============================================================================
+▶ 技师在 1 号机位领单，上报当前档位 50（POST /api/orders/dispatch）
+  POST /api/orders/dispatch
+  请求体：
+    {
+      "machine_no": 1,
+      "current_level": 50
+    }
+  → 201 {
+  "ok": true,
+  "message": "发单成功：机号1 固定档位 44",
+  "order": {
+    "id": 1,
+    "order_no": "WO-0001",
+    "machine_no": 1,
+    "current_level": 50,
+    "dispatch_gear": 44,
+    "distance": 6,
+    "feasible_lo": 0,
+    "feasible_hi": 44,
+    "status": "dispatched",
+    "already_issued": false,
+    "created_at": "2026-12-01 23:51:27",
+    "dispatched_at": "2026-12-01 23:51:27",
+    "completed_at": null
+  }
+}
+  ✅ 断言通过：领单成功 201
+  ✅ 断言通过：最近可行档为 44（区间 [0,44]，50 被夹到上界）
+  ✅ 断言通过：工单状态 dispatched
+
+==============================================================================
+▶ 同一机位再次领单（重领必须返回原单，档位不变）
+  POST /api/orders/dispatch
+  请求体：
+    {
+      "machine_no": 1,
+      "current_level": 999
+    }
+  → 200，already_issued=True，order_no=WO-0001，gear=44
+  ✅ 断言通过：重领返回同一工单且档位仍为 44
+
+==============================================================================
+▶ 提交接缝更正：把闭合接缝 #3 改为 [15,19]（POST /api/seams/3/corrections）
+  POST /api/seams/3/corrections
+  请求体：
+    {
+      "dmin": 15,
+      "dmax": 19,
+      "reason": "演示：收紧环形闭合接缝，与已发 1 号机 44 档冲突"
+    }
+  → HTTP 409（这正是 /docs 中看到的退回响应）
+  {
+    "ok": false,
+    "error": {
+      "code": "CORRECTION_REJECTED",
+      "message": "更正被退回：按提交时已发档位，全部接缝已不存在共同解；原接缝与工单继续照用。",
+      "details": {
+        "correction": {
+          "id": 1,
+          "correction_no": "CR-0001",
+          "target_seam_id": 3,
+          "new_a": 3,
+          "new_b": 1,
+          "new_dmin": 15,
+          "new_dmax": 19,
+          "reason": "演示：收紧环形闭合接缝，与已发 1 号机 44 档冲突",
+          "status": "rejected",
+          "before": {
+            "id": 3,
+            "ordinal": 3,
+            "a": 3,
+            "b": 1,
+            "dmin": -20,
+            "dmax": 20,
+            "version": 1
+          },
+          "after": {
+            "a": 3,
+            "b": 1,
+            "dmin": 15,
+            "dmax": 19
+          },
+          "reject_reason": "差分约束图存在负权环：这些接缝与已发固定档位无法同时满足",
+          "conflict": {
+            "code": "NEGATIVE_CYCLE",
+            "message": "差分约束图存在负权环：这些接缝与已发固定档位无法同时满足",
+            "cycle_total_weight": -1,
+            "cycle": [
+              {
+                "from": "机号3",
+                "to": "机号1",
+                "weight": 19,
+                "constraint": "接缝#3 机号3→机号1：x1−x3≤19"
+              },
+              {
+                "from": "基准点Z(=0)",
+                "to": "机号3",
+                "weight": 24,
+                "constraint": "档位上限：机号3≤24"
+              },
+              {
+                "from": "机号1",
+                "to": "基准点Z(=0)",
+                "weight": -44,
+                "constraint": "已发固定：机号1=44（下界 x≥44）"
+              }
+            ]
+          },
+          "snapshot": null,
+          "created_at": "2026-12-01 23:51:27",
+          "decided_at": "2026-12-01 23:51:27",
+          "applied_at": null
+        },
+        "conflict": {
+          "code": "NEGATIVE_CYCLE",
+          "message": "差分约束图存在负权环：这些接缝与已发固定档位无法同时满足",
+          "cycle_total_weight": -1,
+          "cycle": [
+            {
+              "from": "机号3",
+              "to": "机号1",
+              "weight": 19,
+              "constraint": "接缝#3 机号3→机号1：x1−x3≤19"
+            },
+            {
+              "from": "基准点Z(=0)",
+              "to": "机号3",
+              "weight": 24,
+              "constraint": "档位上限：机号3≤24"
+            },
+            {
+              "from": "机号1",
+              "to": "基准点Z(=0)",
+              "weight": -44,
+              "constraint": "已发固定：机号1=44（下界 x≥44）"
+            }
+          ]
+        }
+      }
+    }
+  }
+  ✅ 断言通过：退回状态码 409 且错误码 CORRECTION_REJECTED
+  ✅ 断言通过：负环权为 -1（24+19-44）
+  冲突环解释：
+    - 接缝#3 机号3→机号1：x1−x3≤19  [边权 19]
+    - 档位上限：机号3≤24  [边权 24]
+    - 已发固定：机号1=44（下界 x≥44）  [边权 -44]
+
+  退回后现场状态核对：
+    接缝#3 仍为 x3→x1 ∈ [-20,20]，version=1
+    工单 WO-0001 仍为机号1 固定档 44，status=dispatched
+  ✅ 断言通过：原接缝未被修改（仍 [-20,20]，version=1）
+  ✅ 断言通过：原工单照用（44 档）
+
+==============================================================================
+▶ 对照：提交相容更正 [15,20]（环权 24+20-44=0），应 202 受理并由后台应用
+  POST /api/seams/3/corrections
+  请求体：
+    {
+      "dmin": 15,
+      "dmax": 20,
+      "reason": "演示：边界相容的更正，应被受理"
+    }
+  → 202：更正 CR-0002 通过相容闸门，已入队后台重算应用
+  更正单 #2 最终状态：applied
+  ✅ 断言通过：相容更正最终 applied
+  ✅ 断言通过：接缝已更新为 [15,20] 且 version=2
+
+==============================================================================
+▶ 更正生效后，机号2 以当前档 100 领单（唯一可行档应为 34）
+  POST /api/orders/dispatch
+  请求体：
+    {
+      "machine_no": 2,
+      "current_level": 100
+    }
+  → 201 gear=34 interval=[34,34]
+  ✅ 断言通过：机号2 固定档 = 34
+
+==============================================================================
+▶ 机号3 以当前档 0 领单（唯一可行档应为 24）
+  POST /api/orders/dispatch
+  请求体：
+    {
+      "machine_no": 3,
+      "current_level": 0
+    }
+  → 201 gear=24 interval=[24,24]
+  ✅ 断言通过：机号3 固定档 = 24
+
+==============================================================================
+▶ 报完工可不分先后：先报机号3，再按工单 ID 报机号1，最后报机号2
+  POST /api/orders/complete
+  请求体：
+    {
+      "machine_no": 3
+    }
+  机号3 → 200 status=completed completed_at=2026-12-01 23:51:28
+  工单#1(机号1) → 200 status=completed
+  工单#2(机号2) → 200 status=completed
+  ✅ 断言通过：三个工单均可按任意顺序完工
+  ✅ 断言通过：重复报完工幂等
+
+==============================================================================
+演示结束：通过 16 项断言，失败 0 项。
+在浏览器打开 http://127.0.0.1:8123/docs 可手动复现以上全部调用（Swagger UI）。
+==============================================================================
+==============================================================================
+API 综合端到端自测
+服务：http://127.0.0.1:8123（更正重算延时配置 1.0s）
+==============================================================================
+  ✅ 健康检查 200
+  ✅ 根路径给出 /docs 链接
+  ✅ 重置接口可用（DOME_ENABLE_RESET=true）
+
+[1] 录入与参数校验
+  ✅ 空批量被拒(422)
+  ✅ lo>hi 被拒(422)
+  ✅ 批量录入正好 32 台成功
+  ✅ 第 33 台触发上限(409 PROJECTOR_LIMIT)
+  ✅ 重复机号被拒(409)
+  ✅ dmin>dmax 接缝被拒(422)
+  ✅ 同机号接缝被拒(422)
+  ✅ 引用未录入机号被拒(422)
+
+[2] 环形无解时领单提示且不发单
+  ✅ 无解领单返回 409 NO_COMMON_SOLUTION
+  ✅ 无解时未创建任何工单
+
+[3] 领单后更正被退回（核心规则）
+  ✅ 机号1 领单 → 44
+  ✅ 更正退回 409 CORRECTION_REJECTED
+  ✅ 退回响应携带负环解释
+  ✅ 退回后原接缝不变
+
+[4] 更正受理后的异步应用，以及领单不等待更正算完
+  ✅ 相容更正同步过闸返回 202 accepted
+  ✅ 更正作业未完成时领单照常成功（旧接缝仍有效）
+  更正提交往返 8ms；并发领单往返 14ms；服务端重算延时配置 1.0s
+  ✅ 领单耗时显著小于更正重算延时（未等待算完）
+  ✅ 后台作业最终 applied
+  ✅ 接缝已异步更新为 [0,20] version=2
+  ✅ 作业表记录 done 且 result.applied=true
+  ✅ 更正后新机领单使用新接缝（55 在可行区间 [50,70] 内）
+
+[5] 完工规则与 404
+  ✅ 先报机号2完工成功
+  ✅ 再按工单ID报机号1完工成功（不分先后）
+  ✅ 重复完工幂等
+  ✅ 未知机号领单 404
+  ✅ 未知工单完工 404
+  ✅ 未知接缝更正 404
+
+==============================================================================
+E2E 自测结束：通过 30 项，失败 0 项。
+==============================================================================
+==============================================================================
+并发领单 / 并发报完工 自测（真实 HTTP + SQLite WAL + IMMEDIATE 写事务）
+服务：http://127.0.0.1:8123
+==============================================================================
+  已录入 32 台投影机与 32 条环形接缝（相邻档差 ∈ [-5,5]）
+
+[阶段1] 同一机号 1 的 24 线程屏障并发领单
+  ✅ 全部并发请求返回 200/201（无 409/500）
+  ✅ 24 个并发请求只对应同一张工单（id/order_no 唯一）
+  ✅ 所有响应返回同一固定档位
+  耗时 0.107s；首单创建 1 个(期望1)，重领返回 23 个；工单 WO-0001 档位 563
+  ✅ 恰好一个请求拿到 201 首单
+
+[阶段2] 32 台机 × 4 次领单 = 128 个并发请求（16 线程池）
+  ✅ 128 个并发领单全部成功
+  ✅ 每台机恰好一张工单（共 32 张）
+  ✅ 并发领单终态：32 个固定档满足全部环形接缝与范围
+  ✅ 工单总数 = 机台数且全部 dispatched
+  并发领单总耗时 0.582s（128 请求）
+  各机最终固定档（机号:档位）：
+  1:563 2:568 3:573 4:578 5:583 6:578 7:573 8:568 9:563 10:558 11:563 12:568 13:563 14:558 15:553 16:558 17:553 18:548 19:553 20:558 21:553 22:558 23:553 24:548 25:553 26:558 27:563 28:558 29:563 30:568 31:563 32:558
+  环向差值序列：[5, 5, 5, 5, -5, -5, -5, -5, -5, 5, 5, -5, -5, -5, 5, -5, -5, 5, 5, -5, 5, -5, -5, 5, 5, 5, -5, 5, 5, -5, -5, 5]
+  ✅ 所有环向差值都在 [-5,5] 闭区间
+
+[阶段3] 32 线程屏障并发报完工（按机号），外加 4 次重复上报
+  ✅ 32 个并发完工全部成功
+  ✅ 最终全部工单 status=completed
+  并发完工耗时 0.684s；重复上报 4 次均幂等返回 completed
+
+==============================================================================
+并发自测结束：通过 11 项，失败 0 项。
+==============================================================================
+
+ALL_SELFTESTS_PASSED

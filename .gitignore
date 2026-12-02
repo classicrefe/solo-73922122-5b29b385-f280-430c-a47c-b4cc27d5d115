@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# 本地运行数据与日志
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# 临时
+/tmp/
