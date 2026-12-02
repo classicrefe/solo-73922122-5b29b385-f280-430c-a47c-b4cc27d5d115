@@ -1,5 +1,5 @@
 使用 Python: /tmp/domevenv/bin/python (Python 3.11.2)
-==================== 1/4 求解器单元测试 ====================
+==================== 1/5 求解器单元测试 ====================
 test_correction_15_19_conflicts_with_fixed_44_negative_cycle_minus_1 (tests.test_solver.TestHeadlineDemoNumbers.test_correction_15_19_conflicts_with_fixed_44_negative_cycle_minus_1) ... ok
 test_correction_15_20_is_compatible_and_forces_rest (tests.test_solver.TestHeadlineDemoNumbers.test_correction_15_20_is_compatible_and_forces_rest) ... ok
 test_correction_is_globally_feasible_without_the_order (tests.test_solver.TestHeadlineDemoNumbers.test_correction_is_globally_feasible_without_the_order) ... ok
@@ -15,34 +15,60 @@ test_ring_with_offsets_and_narrow_range (tests.test_solver.TestRingSeams.test_ri
 Ran 10 tests in 0.003s
 
 OK
-==================== 2/4 API 流程测试 (pytest) ====================
+==================== 2/5 API 流程测试 (pytest) ====================
 ============================= test session starts ==============================
 platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /tmp/domevenv/bin/python
 cachedir: .pytest_cache
 rootdir: /workspace
 plugins: anyio-4.16.0
-collecting ... collected 5 items
+collecting ... collected 31 items
 
-tests/test_api_flow.py::test_health_and_docs PASSED                      [ 20%]
-tests/test_api_flow.py::test_headline_dispatch_then_rejected_correction PASSED [ 40%]
-tests/test_api_flow.py::test_compatible_correction_applies_and_rest_dispatch_forced PASSED [ 60%]
-tests/test_api_flow.py::test_no_solution_dispatch_creates_nothing PASSED [ 80%]
-tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
+tests/test_api_flow.py::test_health_and_docs PASSED                      [  3%]
+tests/test_api_flow.py::test_headline_dispatch_then_rejected_correction PASSED [  6%]
+tests/test_api_flow.py::test_compatible_correction_applies_and_rest_dispatch_forced PASSED [  9%]
+tests/test_api_flow.py::test_no_solution_dispatch_creates_nothing PASSED [ 12%]
+tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [ 16%]
+tests/test_sessions.py::test_open_requires_projectors PASSED             [ 19%]
+tests/test_sessions.py::test_open_requires_completed_orders_for_every_projector PASSED [ 22%]
+tests/test_sessions.py::test_open_rejects_when_gear_violates_current_constraints PASSED [ 25%]
+tests/test_sessions.py::test_open_success_issues_session_no_and_snapshot PASSED [ 29%]
+tests/test_sessions.py::test_only_one_session_at_a_time PASSED           [ 32%]
+tests/test_sessions.py::test_mutations_blocked_during_session PASSED     [ 35%]
+tests/test_sessions.py::test_dispatch_complete_query_still_allowed_during_session PASSED [ 38%]
+tests/test_sessions.py::test_corrections_accepted_but_held_during_session PASSED [ 41%]
+tests/test_sessions.py::test_inflight_correction_deferred_when_session_opens PASSED [ 45%]
+tests/test_sessions.py::test_close_requires_current_session_no PASSED    [ 48%]
+tests/test_sessions.py::test_close_without_active_session PASSED         [ 51%]
+tests/test_sessions.py::test_resume_after_close_in_enqueue_order PASSED  [ 54%]
+tests/test_sessions.py::test_recheck_at_resume_uses_latest_site_and_skips_applied PASSED [ 58%]
+tests/test_sessions.py::test_lock_survives_restart_and_pending_corrections_queryable PASSED [ 61%]
+tests/test_sessions.py::test_session_sequence_monotonic_and_history_listed PASSED [ 64%]
+tests/test_sessions.py::test_legacy_database_without_sessions_table_is_migrated PASSED [ 67%]
+tests/test_solver.py::TestIntervalClamp::test_chain_tightens_projection_interval PASSED [ 70%]
+tests/test_solver.py::TestIntervalClamp::test_fixed_machine_is_singleton PASSED [ 74%]
+tests/test_solver.py::TestIntervalClamp::test_single_machine_clamps_to_range PASSED [ 77%]
+tests/test_solver.py::TestRingSeams::test_feasible_triangle_ring_has_integer_solution PASSED [ 80%]
+tests/test_solver.py::TestRingSeams::test_inconsistent_ring_is_detected_as_negative_cycle PASSED [ 83%]
+tests/test_solver.py::TestRingSeams::test_ring_with_offsets_and_narrow_range PASSED [ 87%]
+tests/test_solver.py::TestHeadlineDemoNumbers::test_correction_15_19_conflicts_with_fixed_44_negative_cycle_minus_1 PASSED [ 90%]
+tests/test_solver.py::TestHeadlineDemoNumbers::test_correction_15_20_is_compatible_and_forces_rest PASSED [ 93%]
+tests/test_solver.py::TestHeadlineDemoNumbers::test_correction_is_globally_feasible_without_the_order PASSED [ 96%]
+tests/test_solver.py::TestHeadlineDemoNumbers::test_dispatch_picks_44_when_current_is_50 PASSED [100%]
 
 =============================== warnings summary ===============================
-../tmp/domevenv/lib/python3.11/site-packages/fastapi/testclient.py:1
-  /tmp/domevenv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+../tmp/domelibs/fastapi/testclient.py:1
+  /tmp/domelibs/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-========================= 5 passed, 1 warning in 1.85s =========================
-==================== 3/4 启动真实 uvicorn (port 8123) ====================
+======================== 31 passed, 1 warning in 10.82s ========================
+==================== 3/5 启动真实 uvicorn (port 8143) ====================
 {"ok":true,"status":"ok","db":"/workspace/data/selftest.db"}
-==================== 4/4 HTTP 脚本：演示 / E2E / 并发 ====================
+==================== 4/5 HTTP 脚本：演示 / E2E / 并发 ====================
 ==============================================================================
 球幕调光发单服务 · /docs 剧情演示
 目标：领单固定 1 号机 44 档 → 提交收紧环形接缝的更正 → 服务退回(409)
-服务地址：http://127.0.0.1:8123  交互文档：http://127.0.0.1:8123/docs
+服务地址：http://127.0.0.1:8143  交互文档：http://127.0.0.1:8143/docs
 ==============================================================================
 [0] GET /api/health → 200 {
   "ok": true,
@@ -59,7 +85,7 @@ tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
     }
   → 200 {
   "ok": true,
-  "message": "全场数据已清空（投影机、接缝、工单、更正、作业）"
+  "message": "全场数据已清空（投影机、接缝、工单、更正、作业、场次）"
 }
 
 ==============================================================================
@@ -91,19 +117,19 @@ tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
       "machine_no": 1,
       "lo": 0,
       "hi": 100,
-      "created_at": "2026-12-01 23:51:27"
+      "created_at": "2026-12-02 10:26:22"
     },
     {
       "machine_no": 2,
       "lo": 0,
       "hi": 100,
-      "created_at": "2026-12-01 23:51:27"
+      "created_at": "2026-12-02 10:26:22"
     },
     {
       "machine_no": 3,
       "lo": 0,
       "hi": 24,
-      "created_at": "2026-12-01 23:51:27"
+      "created_at": "2026-12-02 10:26:22"
     }
   ]
   ✅ 断言通过：投影机录入 3 台
@@ -164,8 +190,8 @@ tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
     "feasible_hi": 44,
     "status": "dispatched",
     "already_issued": false,
-    "created_at": "2026-12-01 23:51:27",
-    "dispatched_at": "2026-12-01 23:51:27",
+    "created_at": "2026-12-02 10:26:22",
+    "dispatched_at": "2026-12-02 10:26:22",
     "completed_at": null
   }
 }
@@ -252,8 +278,8 @@ tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
             ]
           },
           "snapshot": null,
-          "created_at": "2026-12-01 23:51:27",
-          "decided_at": "2026-12-01 23:51:27",
+          "created_at": "2026-12-02 10:26:22",
+          "decided_at": "2026-12-02 10:26:22",
           "applied_at": null
         },
         "conflict": {
@@ -340,7 +366,7 @@ tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
     {
       "machine_no": 3
     }
-  机号3 → 200 status=completed completed_at=2026-12-01 23:51:28
+  机号3 → 200 status=completed completed_at=2026-12-02 10:26:23
   工单#1(机号1) → 200 status=completed
   工单#2(机号2) → 200 status=completed
   ✅ 断言通过：三个工单均可按任意顺序完工
@@ -348,11 +374,11 @@ tests/test_api_flow.py::test_projector_limit_and_validation PASSED       [100%]
 
 ==============================================================================
 演示结束：通过 16 项断言，失败 0 项。
-在浏览器打开 http://127.0.0.1:8123/docs 可手动复现以上全部调用（Swagger UI）。
+在浏览器打开 http://127.0.0.1:8143/docs 可手动复现以上全部调用（Swagger UI）。
 ==============================================================================
 ==============================================================================
 API 综合端到端自测
-服务：http://127.0.0.1:8123（更正重算延时配置 1.0s）
+服务：http://127.0.0.1:8143（更正重算延时配置 1.0s）
 ==============================================================================
   ✅ 健康检查 200
   ✅ 根路径给出 /docs 链接
@@ -381,7 +407,7 @@ API 综合端到端自测
 [4] 更正受理后的异步应用，以及领单不等待更正算完
   ✅ 相容更正同步过闸返回 202 accepted
   ✅ 更正作业未完成时领单照常成功（旧接缝仍有效）
-  更正提交往返 8ms；并发领单往返 14ms；服务端重算延时配置 1.0s
+  更正提交往返 9ms；并发领单往返 11ms；服务端重算延时配置 1.0s
   ✅ 领单耗时显著小于更正重算延时（未等待算完）
   ✅ 后台作业最终 applied
   ✅ 接缝已异步更新为 [0,20] version=2
@@ -401,7 +427,7 @@ E2E 自测结束：通过 30 项，失败 0 项。
 ==============================================================================
 ==============================================================================
 并发领单 / 并发报完工 自测（真实 HTTP + SQLite WAL + IMMEDIATE 写事务）
-服务：http://127.0.0.1:8123
+服务：http://127.0.0.1:8143
 ==============================================================================
   已录入 32 台投影机与 32 条环形接缝（相邻档差 ∈ [-5,5]）
 
@@ -409,7 +435,7 @@ E2E 自测结束：通过 30 项，失败 0 项。
   ✅ 全部并发请求返回 200/201（无 409/500）
   ✅ 24 个并发请求只对应同一张工单（id/order_no 唯一）
   ✅ 所有响应返回同一固定档位
-  耗时 0.107s；首单创建 1 个(期望1)，重领返回 23 个；工单 WO-0001 档位 563
+  耗时 0.110s；首单创建 1 个(期望1)，重领返回 23 个；工单 WO-0001 档位 577
   ✅ 恰好一个请求拿到 201 首单
 
 [阶段2] 32 台机 × 4 次领单 = 128 个并发请求（16 线程池）
@@ -417,19 +443,84 @@ E2E 自测结束：通过 30 项，失败 0 项。
   ✅ 每台机恰好一张工单（共 32 张）
   ✅ 并发领单终态：32 个固定档满足全部环形接缝与范围
   ✅ 工单总数 = 机台数且全部 dispatched
-  并发领单总耗时 0.582s（128 请求）
+  并发领单总耗时 0.862s（128 请求）
   各机最终固定档（机号:档位）：
-  1:563 2:568 3:573 4:578 5:583 6:578 7:573 8:568 9:563 10:558 11:563 12:568 13:563 14:558 15:553 16:558 17:553 18:548 19:553 20:558 21:553 22:558 23:553 24:548 25:553 26:558 27:563 28:558 29:563 30:568 31:563 32:558
-  环向差值序列：[5, 5, 5, 5, -5, -5, -5, -5, -5, 5, 5, -5, -5, -5, 5, -5, -5, 5, 5, -5, 5, -5, -5, 5, 5, 5, -5, 5, 5, -5, -5, 5]
+  1:577 2:580 3:585 4:580 5:585 6:580 7:575 8:570 9:565 10:560 11:565 12:570 13:565 14:560 15:555 16:560 17:555 18:550 19:555 20:560 21:555 22:560 23:555 24:550 25:555 26:560 27:565 28:560 29:565 30:570 31:567 32:572
+  环向差值序列：[3, 5, -5, 5, -5, -5, -5, -5, -5, 5, 5, -5, -5, -5, 5, -5, -5, 5, 5, -5, 5, -5, -5, 5, 5, 5, -5, 5, 5, -3, 5, 5]
   ✅ 所有环向差值都在 [-5,5] 闭区间
 
 [阶段3] 32 线程屏障并发报完工（按机号），外加 4 次重复上报
   ✅ 32 个并发完工全部成功
   ✅ 最终全部工单 status=completed
-  并发完工耗时 0.684s；重复上报 4 次均幂等返回 completed
+  并发完工耗时 0.908s；重复上报 4 次均幂等返回 completed
 
 ==============================================================================
 并发自测结束：通过 11 项，失败 0 项。
+==============================================================================
+==================== 5/5 开场/散场 E2E（含放映中真实重启，port 8144）====================
+{"ok":true,"status":"ok","db":"/workspace/data/session-selftest.db"}
+==============================================================================
+开场/散场端到端自测
+服务：http://127.0.0.1:8144
+==============================================================================
+
+[1] 开场前置条件
+  ✅ 空场不能开场(409 OPEN_NO_PROJECTOR)
+  ✅ 无完工工单不能开场(409 OPEN_NO_COMPLETED_ORDER)
+  ✅ 部分完工不能开场(409 OPEN_NOT_ALL_COMPLETED)
+  ✅ 缺完工明细给出 missing_machine_nos
+  ✅ 工单档位不符不能开场(409 OPEN_GEAR_CHECK_FAILED)
+
+[2] 开场发场次号；同一时间只放映一场
+  ✅ 开场成功 201 并返回 SS-0001
+  ✅ 开场快照含 3 机 3 完工单
+  ✅ 可查在映场次
+  ✅ 重复开场被拒(409 SESSION_ALREADY_OPEN)
+
+[3] 放映中变更类请求退回；领单/完工/查询照常
+  ✅ 新增机位被拒(409 SESSION_ACTIVE)
+  ✅ 批量新增机位被拒(409)
+  ✅ 录入接缝被拒(409)
+  ✅ 全场重置被拒(409)
+  ✅ 放映中重领照常（原单幂等）
+  ✅ 放映中查询照常
+
+[4] 放映中接缝更正受理（202）但挂起不生效
+  ✅ 更正 202 入队
+  ✅ 放映中 worker 不认领（correction=accepted, job=pending）
+  ✅ 接缝保持原样 v1
+
+[5] 已在重算的更正也要等到散场（在途作业退回待办）
+  ✅ 凭当前场次号散场成功
+  ✅ 散场后第 1 单更正 applied
+  ✅ 第二场开场 SS-0002
+  ✅ 在映期间更正仍可提交（排队）
+  ✅ 作业进入 running/applying 重算
+  ✅ 重算中开场成功 SS-0003
+  ✅ 开场快照记录被挂起的在途作业
+  ✅ 在途作业应用阶段遇在映锁 → 退回 pending/accepted
+
+[6] 旧号不能结束新场次；散场后按原入队顺序续办
+  ✅ 旧场次号散场被拒(409 SESSION_NO_MISMATCH)
+  ✅ 散场摘要按 jobs.id 升序列出待办
+  ✅ 两单先后 applied（按原入队顺序）
+  ✅ 接缝最终为最后一单 [13,20]
+  ✅ 已生效更正只执行一次（无重办）
+
+[7] 放映中重启：锁继续有效，仍可查在映场次与未办完更正
+  ✅ 重启前开场 SS-0004
+  ✅ 重启前更正已入队 pending
+  ✅ 托管器完成重启（新 uvicorn 实例）
+  ✅ 重启后在映锁仍有效
+  ✅ 重启后可查在映场次
+  ✅ 重启后未办完更正可查且仍 accepted
+  ✅ 重启后 worker 仍挂起该更正
+  ✅ 重启后新增机位仍被拒
+  ✅ 重启后凭当前场次号散场
+  ✅ 散场后续办生效
+
+==============================================================================
+开场/散场 E2E 自测结束：通过 41 项，失败 0 项。
 ==============================================================================
 
 ALL_SELFTESTS_PASSED

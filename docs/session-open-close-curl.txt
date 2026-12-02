@@ -1,0 +1,928 @@
+==============================================================================
+开场/散场（场次）功能 · /docs 等价 curl 演示转录
+==============================================================================
+运行环境（与 docker-compose.yml 等价的本地 uvicorn 实例，沙箱无 Docker 守护进程）：
+  DOME_ENABLE_RESET=true DOME_SEED_DEMO=false DOME_RECOMPUTE_DELAY_SECONDS=0
+  python -m uvicorn app.main:app --host 127.0.0.1 --port 8136
+复现命令（compose 起服务后，默认 BASE_URL=http://127.0.0.1:8000）：
+  bash scripts/curl_session_demo.sh
+剧情：重建 3 机环形接缝 → 领单完工 44/34/24 → 开场 SS-0001 → 放映中变更被拒、
+      更正 202 挂起不生效 → 旧号散场被拒 → 凭当前号散场 → 更正自动续办 applied、
+      接缝 [15,20] v2 → 第二场 SS-0002 正常开散。
+==============================================================================
+
+
+======================================================================
+0. 健康检查 + 重置并重建演示场景（3 机环形接缝，等同 compose 种子）
+======================================================================
+>>> GET /api/health
+HTTP 200
+{
+    "ok": true,
+    "status": "ok",
+    "db": "/tmp/dome-curl-demo.db"
+}
+>>> POST /api/admin/reset
+HTTP 200
+{
+    "ok": true,
+    "message": "\u5168\u573a\u6570\u636e\u5df2\u6e05\u7a7a\uff08\u6295\u5f71\u673a\u3001\u63a5\u7f1d\u3001\u5de5\u5355\u3001\u66f4\u6b63\u3001\u4f5c\u4e1a\uff09"
+}
+>>> POST /api/projectors/bulk
+HTTP 201
+{
+    "ok": true,
+    "created": 3,
+    "projectors": [
+        {
+            "machine_no": 1,
+            "lo": 0,
+            "hi": 100,
+            "created_at": "2026-12-02 10:18:22"
+        },
+        {
+            "machine_no": 2,
+            "lo": 0,
+            "hi": 100,
+            "created_at": "2026-12-02 10:18:22"
+        },
+        {
+            "machine_no": 3,
+            "lo": 0,
+            "hi": 24,
+            "created_at": "2026-12-02 10:18:22"
+        }
+    ]
+}
+>>> POST /api/seams/bulk
+HTTP 201
+{
+    "ok": true,
+    "created": 3,
+    "seams": [
+        {
+            "id": 1,
+            "ordinal": 1,
+            "a": 1,
+            "b": 2,
+            "dmin": -10,
+            "dmax": 10,
+            "version": 1,
+            "status": "active",
+            "correction_id": null,
+            "created_at": "2026-12-02 10:18:22",
+            "updated_at": "2026-12-02 10:18:22"
+        },
+        {
+            "id": 2,
+            "ordinal": 2,
+            "a": 2,
+            "b": 3,
+            "dmin": -10,
+            "dmax": 10,
+            "version": 1,
+            "status": "active",
+            "correction_id": null,
+            "created_at": "2026-12-02 10:18:22",
+            "updated_at": "2026-12-02 10:18:22"
+        },
+        {
+            "id": 3,
+            "ordinal": 3,
+            "a": 3,
+            "b": 1,
+            "dmin": -20,
+            "dmax": 20,
+            "version": 1,
+            "status": "active",
+            "correction_id": null,
+            "created_at": "2026-12-02 10:18:22",
+            "updated_at": "2026-12-02 10:18:22"
+        }
+    ]
+}
+
+======================================================================
+1. 无完工工单时开场 → 期望 409 OPEN_NO_COMPLETED_ORDER
+======================================================================
+>>> POST /api/sessions/open
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "OPEN_NO_COMPLETED_ORDER",
+        "message": "\u5f00\u573a\u6761\u4ef6\u4e0d\u6ee1\u8db3\uff1a\u6bcf\u53f0\u6295\u5f71\u673a\u90fd\u8981\u6709\u5df2\u5b8c\u5de5\u5de5\u5355\uff0c\u5f53\u524d\u6ca1\u6709\u4efb\u4f55\u5b8c\u5de5\u5de5\u5355",
+        "details": {}
+    }
+}
+
+======================================================================
+2. 三机领单并全部完工（44 / 34 / 24）
+======================================================================
+>>> POST /api/orders/dispatch
+HTTP 201
+{
+    "ok": true,
+    "message": "\u53d1\u5355\u6210\u529f\uff1a\u673a\u53f71 \u56fa\u5b9a\u6863\u4f4d 44",
+    "order": {
+        "id": 1,
+        "order_no": "WO-0001",
+        "machine_no": 1,
+        "current_level": 50,
+        "dispatch_gear": 44,
+        "distance": 6,
+        "feasible_lo": 0,
+        "feasible_hi": 44,
+        "status": "dispatched",
+        "already_issued": false,
+        "created_at": "2026-12-02 10:18:22",
+        "dispatched_at": "2026-12-02 10:18:22",
+        "completed_at": null
+    }
+}
+>>> POST /api/orders/dispatch
+HTTP 201
+{
+    "ok": true,
+    "message": "\u53d1\u5355\u6210\u529f\uff1a\u673a\u53f72 \u56fa\u5b9a\u6863\u4f4d 34",
+    "order": {
+        "id": 2,
+        "order_no": "WO-0002",
+        "machine_no": 2,
+        "current_level": 100,
+        "dispatch_gear": 34,
+        "distance": 66,
+        "feasible_lo": 34,
+        "feasible_hi": 34,
+        "status": "dispatched",
+        "already_issued": false,
+        "created_at": "2026-12-02 10:18:23",
+        "dispatched_at": "2026-12-02 10:18:23",
+        "completed_at": null
+    }
+}
+>>> POST /api/orders/dispatch
+HTTP 201
+{
+    "ok": true,
+    "message": "\u53d1\u5355\u6210\u529f\uff1a\u673a\u53f73 \u56fa\u5b9a\u6863\u4f4d 24",
+    "order": {
+        "id": 3,
+        "order_no": "WO-0003",
+        "machine_no": 3,
+        "current_level": 0,
+        "dispatch_gear": 24,
+        "distance": 24,
+        "feasible_lo": 24,
+        "feasible_hi": 24,
+        "status": "dispatched",
+        "already_issued": false,
+        "created_at": "2026-12-02 10:18:23",
+        "dispatched_at": "2026-12-02 10:18:23",
+        "completed_at": null
+    }
+}
+>>> POST /api/orders/complete
+HTTP 200
+{
+    "ok": true,
+    "message": "\u673a\u53f71 \u5de5\u5355 WO-0001 \u5df2\u5b8c\u5de5",
+    "order": {
+        "id": 1,
+        "order_no": "WO-0001",
+        "machine_no": 1,
+        "current_level": 50,
+        "dispatch_gear": 44,
+        "distance": 6,
+        "feasible_lo": 0,
+        "feasible_hi": 44,
+        "status": "completed",
+        "already_issued": false,
+        "created_at": "2026-12-02 10:18:22",
+        "dispatched_at": "2026-12-02 10:18:22",
+        "completed_at": "2026-12-02 10:18:23"
+    }
+}
+>>> POST /api/orders/complete
+HTTP 200
+{
+    "ok": true,
+    "message": "\u673a\u53f72 \u5de5\u5355 WO-0002 \u5df2\u5b8c\u5de5",
+    "order": {
+        "id": 2,
+        "order_no": "WO-0002",
+        "machine_no": 2,
+        "current_level": 100,
+        "dispatch_gear": 34,
+        "distance": 66,
+        "feasible_lo": 34,
+        "feasible_hi": 34,
+        "status": "completed",
+        "already_issued": false,
+        "created_at": "2026-12-02 10:18:23",
+        "dispatched_at": "2026-12-02 10:18:23",
+        "completed_at": "2026-12-02 10:18:23"
+    }
+}
+>>> POST /api/orders/complete
+HTTP 200
+{
+    "ok": true,
+    "message": "\u673a\u53f73 \u5de5\u5355 WO-0003 \u5df2\u5b8c\u5de5",
+    "order": {
+        "id": 3,
+        "order_no": "WO-0003",
+        "machine_no": 3,
+        "current_level": 0,
+        "dispatch_gear": 24,
+        "distance": 24,
+        "feasible_lo": 24,
+        "feasible_hi": 24,
+        "status": "completed",
+        "already_issued": false,
+        "created_at": "2026-12-02 10:18:23",
+        "dispatched_at": "2026-12-02 10:18:23",
+        "completed_at": "2026-12-02 10:18:23"
+    }
+}
+
+======================================================================
+3. 开场 → 期望 201，发场次号 SS-0001，附开场快照
+======================================================================
+>>> POST /api/sessions/open
+HTTP 201
+{
+    "ok": true,
+    "message": "\u5f00\u573a\u6210\u529f\uff1a\u573a\u6b21\u53f7 SS-0001\uff083 \u53f0\u6295\u5f71\u673a\u30013 \u5f20\u5b8c\u5de5\u5de5\u5355\u5747\u5df2\u6838\u5bf9\uff09",
+    "session": {
+        "id": 1,
+        "session_no": "SS-0001",
+        "status": "open",
+        "opened_at": "2026-12-02 10:18:23",
+        "closed_at": null,
+        "projector_count": 3,
+        "completed_orders": 3,
+        "open_snapshot": {
+            "projectors": [
+                {
+                    "machine_no": 1,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 2,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 3,
+                    "lo": 0,
+                    "hi": 24,
+                    "created_at": "2026-12-02 10:18:22"
+                }
+            ],
+            "completed_orders": [
+                {
+                    "order_no": "WO-0001",
+                    "machine_no": 1,
+                    "dispatch_gear": 44
+                },
+                {
+                    "order_no": "WO-0002",
+                    "machine_no": 2,
+                    "dispatch_gear": 34
+                },
+                {
+                    "order_no": "WO-0003",
+                    "machine_no": 3,
+                    "dispatch_gear": 24
+                }
+            ],
+            "seams": [
+                {
+                    "id": 1,
+                    "ordinal": 1,
+                    "a": 1,
+                    "b": 2,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 2,
+                    "ordinal": 2,
+                    "a": 2,
+                    "b": 3,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 3,
+                    "ordinal": 3,
+                    "a": 3,
+                    "b": 1,
+                    "dmin": -20,
+                    "dmax": 20,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                }
+            ],
+            "deferred_job_ids": []
+        },
+        "close_summary": null
+    }
+}
+
+======================================================================
+4. 重复开场 → 期望 409 SESSION_ALREADY_OPEN
+======================================================================
+>>> POST /api/sessions/open
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "SESSION_ALREADY_OPEN",
+        "message": "\u573a\u6b21 SS-0001 \u6b63\u5728\u653e\u6620\uff1a\u540c\u4e00\u65f6\u95f4\u53ea\u653e\u6620\u4e00\u573a\uff0c\u8bf7\u5148\u51ed\u5f53\u524d\u573a\u6b21\u53f7\u6563\u573a",
+        "details": {
+            "session_no": "SS-0001"
+        }
+    }
+}
+
+======================================================================
+5. 放映中退回新增机位/录入接缝/全场重置 → 均 409 SESSION_ACTIVE
+======================================================================
+>>> POST /api/projectors
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "SESSION_ACTIVE",
+        "message": "\u573a\u6b21 SS-0001 \u6b63\u5728\u653e\u6620\uff1a\u65b0\u589e\u673a\u4f4d\u987b\u5f85\u6563\u573a\u540e\u529e\u7406\u3002",
+        "details": {
+            "session_no": "SS-0001",
+            "session_id": 1,
+            "action": "\u65b0\u589e\u673a\u4f4d"
+        }
+    }
+}
+>>> POST /api/seams
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "SESSION_ACTIVE",
+        "message": "\u573a\u6b21 SS-0001 \u6b63\u5728\u653e\u6620\uff1a\u5f55\u5165\u63a5\u7f1d\u987b\u5f85\u6563\u573a\u540e\u529e\u7406\u3002",
+        "details": {
+            "session_no": "SS-0001",
+            "session_id": 1,
+            "action": "\u5f55\u5165\u63a5\u7f1d"
+        }
+    }
+}
+>>> POST /api/admin/reset
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "SESSION_ACTIVE",
+        "message": "\u573a\u6b21 SS-0001 \u6b63\u5728\u653e\u6620\uff1a\u5168\u573a\u91cd\u7f6e\u987b\u5f85\u6563\u573a\u540e\u529e\u7406\u3002",
+        "details": {
+            "session_no": "SS-0001",
+            "session_id": 1,
+            "action": "\u5168\u573a\u91cd\u7f6e"
+        }
+    }
+}
+
+======================================================================
+6. 放映中照常受理接缝更正 → 202 入队（job=pending，不生效）
+======================================================================
+>>> POST /api/seams/3/corrections
+HTTP 202
+{
+    "ok": true,
+    "message": "\u66f4\u6b63 CR-0001 \u901a\u8fc7\u76f8\u5bb9\u95f8\u95e8\uff0c\u5df2\u5165\u961f\u540e\u53f0\u91cd\u7b97\u5e94\u7528",
+    "correction": {
+        "id": 1,
+        "correction_no": "CR-0001",
+        "target_seam_id": 3,
+        "new_a": 3,
+        "new_b": 1,
+        "new_dmin": 15,
+        "new_dmax": 20,
+        "reason": "\u653e\u6620\u4e2d\u53d7\u7406\uff0c\u6563\u573a\u540e\u751f\u6548",
+        "status": "accepted",
+        "before": {
+            "id": 3,
+            "ordinal": 3,
+            "a": 3,
+            "b": 1,
+            "dmin": -20,
+            "dmax": 20,
+            "version": 1
+        },
+        "after": {
+            "a": 3,
+            "b": 1,
+            "dmin": 15,
+            "dmax": 20
+        },
+        "reject_reason": null,
+        "conflict": null,
+        "snapshot": null,
+        "created_at": "2026-12-02 10:18:23",
+        "decided_at": "2026-12-02 10:18:23",
+        "applied_at": null
+    },
+    "job": {
+        "id": 1,
+        "job_type": "correction_apply",
+        "ref_id": 1,
+        "status": "pending",
+        "payload": {
+            "correction_no": "CR-0001"
+        },
+        "result": null,
+        "error": null,
+        "created_at": "2026-12-02 10:18:23",
+        "started_at": null,
+        "finished_at": null
+    },
+    "follow": "GET /api/corrections/1 \u67e5\u770b applying/applied \u72b6\u6001"
+}
+
+======================================================================
+7. 稍候核对：更正仍 accepted、接缝仍是 [-20,20] v1（worker 在映期间不认领）
+======================================================================
+CR-0001 target=seam#3 status=accepted
+seam#1 [-10,10] version=1
+seam#2 [-10,10] version=1
+seam#3 [-20,20] version=1
+
+======================================================================
+8. 旧场次号不能结束新场次（先造一个旧号 SS-0000）→ 期望 409 SESSION_NO_MISMATCH
+======================================================================
+>>> POST /api/sessions/close
+HTTP 409
+{
+    "ok": false,
+    "error": {
+        "code": "SESSION_NO_MISMATCH",
+        "message": "\u573a\u6b21\u53f7 SS-0000 \u4e0d\u662f\u5f53\u524d\u5728\u6620\u573a\u6b21\uff08\u5f53\u524d\u4e3a SS-0001\uff09\uff0c\u65e7\u53f7\u4e0d\u80fd\u7ed3\u675f\u65b0\u573a\u6b21",
+        "details": {
+            "provided": "SS-0000",
+            "current": "SS-0001"
+        }
+    }
+}
+
+======================================================================
+9. 凭当前场次号散场 → 200，摘要列出待续办更正
+======================================================================
+>>> POST /api/sessions/close
+HTTP 200
+{
+    "ok": true,
+    "message": "\u573a\u6b21 SS-0001 \u5df2\u6563\u573a\uff1b1 \u5355\u66f4\u6b63\u6309\u539f\u5165\u961f\u987a\u5e8f\u7eed\u529e\uff08\u9010\u5355\u6309\u5c4a\u65f6\u73b0\u573a\u590d\u6838\uff09",
+    "session": {
+        "id": 1,
+        "session_no": "SS-0001",
+        "status": "closed",
+        "opened_at": "2026-12-02 10:18:23",
+        "closed_at": "2026-12-02 10:18:25",
+        "projector_count": 3,
+        "completed_orders": 3,
+        "open_snapshot": {
+            "projectors": [
+                {
+                    "machine_no": 1,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 2,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 3,
+                    "lo": 0,
+                    "hi": 24,
+                    "created_at": "2026-12-02 10:18:22"
+                }
+            ],
+            "completed_orders": [
+                {
+                    "order_no": "WO-0001",
+                    "machine_no": 1,
+                    "dispatch_gear": 44
+                },
+                {
+                    "order_no": "WO-0002",
+                    "machine_no": 2,
+                    "dispatch_gear": 34
+                },
+                {
+                    "order_no": "WO-0003",
+                    "machine_no": 3,
+                    "dispatch_gear": 24
+                }
+            ],
+            "seams": [
+                {
+                    "id": 1,
+                    "ordinal": 1,
+                    "a": 1,
+                    "b": 2,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 2,
+                    "ordinal": 2,
+                    "a": 2,
+                    "b": 3,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 3,
+                    "ordinal": 3,
+                    "a": 3,
+                    "b": 1,
+                    "dmin": -20,
+                    "dmax": 20,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                }
+            ],
+            "deferred_job_ids": []
+        },
+        "close_summary": {
+            "resumed_pending_jobs": 1,
+            "pending_job_ids": [
+                1
+            ],
+            "pending_corrections": [
+                {
+                    "id": 1,
+                    "correction_no": "CR-0001",
+                    "target_seam_id": 3
+                }
+            ]
+        }
+    }
+}
+
+======================================================================
+10. 散场后自动续办：轮询更正至 applied，接缝变 [15,20] v2
+======================================================================
+CR-0001 status=applied applied_at=2026-12-02 10:18:25
+seam#1 [-10,10] version=1
+seam#2 [-10,10] version=1
+seam#3 [15,20] version=2
+>>> GET /api/sessions
+HTTP 200
+{
+    "ok": true,
+    "count": 1,
+    "sessions": [
+        {
+            "id": 1,
+            "session_no": "SS-0001",
+            "status": "closed",
+            "opened_at": "2026-12-02 10:18:23",
+            "closed_at": "2026-12-02 10:18:25",
+            "projector_count": 3,
+            "completed_orders": 3,
+            "open_snapshot": {
+                "projectors": [
+                    {
+                        "machine_no": 1,
+                        "lo": 0,
+                        "hi": 100,
+                        "created_at": "2026-12-02 10:18:22"
+                    },
+                    {
+                        "machine_no": 2,
+                        "lo": 0,
+                        "hi": 100,
+                        "created_at": "2026-12-02 10:18:22"
+                    },
+                    {
+                        "machine_no": 3,
+                        "lo": 0,
+                        "hi": 24,
+                        "created_at": "2026-12-02 10:18:22"
+                    }
+                ],
+                "completed_orders": [
+                    {
+                        "order_no": "WO-0001",
+                        "machine_no": 1,
+                        "dispatch_gear": 44
+                    },
+                    {
+                        "order_no": "WO-0002",
+                        "machine_no": 2,
+                        "dispatch_gear": 34
+                    },
+                    {
+                        "order_no": "WO-0003",
+                        "machine_no": 3,
+                        "dispatch_gear": 24
+                    }
+                ],
+                "seams": [
+                    {
+                        "id": 1,
+                        "ordinal": 1,
+                        "a": 1,
+                        "b": 2,
+                        "dmin": -10,
+                        "dmax": 10,
+                        "version": 1,
+                        "status": "active",
+                        "correction_id": null,
+                        "created_at": "2026-12-02 10:18:22",
+                        "updated_at": "2026-12-02 10:18:22"
+                    },
+                    {
+                        "id": 2,
+                        "ordinal": 2,
+                        "a": 2,
+                        "b": 3,
+                        "dmin": -10,
+                        "dmax": 10,
+                        "version": 1,
+                        "status": "active",
+                        "correction_id": null,
+                        "created_at": "2026-12-02 10:18:22",
+                        "updated_at": "2026-12-02 10:18:22"
+                    },
+                    {
+                        "id": 3,
+                        "ordinal": 3,
+                        "a": 3,
+                        "b": 1,
+                        "dmin": -20,
+                        "dmax": 20,
+                        "version": 1,
+                        "status": "active",
+                        "correction_id": null,
+                        "created_at": "2026-12-02 10:18:22",
+                        "updated_at": "2026-12-02 10:18:22"
+                    }
+                ],
+                "deferred_job_ids": []
+            },
+            "close_summary": {
+                "resumed_pending_jobs": 1,
+                "pending_job_ids": [
+                    1
+                ],
+                "pending_corrections": [
+                    {
+                        "id": 1,
+                        "correction_no": "CR-0001",
+                        "target_seam_id": 3
+                    }
+                ]
+            }
+        }
+    ]
+}
+
+======================================================================
+11. 再开一场：场次号递增为 SS-0002，随后散场
+======================================================================
+>>> POST /api/sessions/open
+HTTP 201
+{
+    "ok": true,
+    "message": "\u5f00\u573a\u6210\u529f\uff1a\u573a\u6b21\u53f7 SS-0002\uff083 \u53f0\u6295\u5f71\u673a\u30013 \u5f20\u5b8c\u5de5\u5de5\u5355\u5747\u5df2\u6838\u5bf9\uff09",
+    "session": {
+        "id": 2,
+        "session_no": "SS-0002",
+        "status": "open",
+        "opened_at": "2026-12-02 10:18:26",
+        "closed_at": null,
+        "projector_count": 3,
+        "completed_orders": 3,
+        "open_snapshot": {
+            "projectors": [
+                {
+                    "machine_no": 1,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 2,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 3,
+                    "lo": 0,
+                    "hi": 24,
+                    "created_at": "2026-12-02 10:18:22"
+                }
+            ],
+            "completed_orders": [
+                {
+                    "order_no": "WO-0001",
+                    "machine_no": 1,
+                    "dispatch_gear": 44
+                },
+                {
+                    "order_no": "WO-0002",
+                    "machine_no": 2,
+                    "dispatch_gear": 34
+                },
+                {
+                    "order_no": "WO-0003",
+                    "machine_no": 3,
+                    "dispatch_gear": 24
+                }
+            ],
+            "seams": [
+                {
+                    "id": 1,
+                    "ordinal": 1,
+                    "a": 1,
+                    "b": 2,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 2,
+                    "ordinal": 2,
+                    "a": 2,
+                    "b": 3,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 3,
+                    "ordinal": 3,
+                    "a": 3,
+                    "b": 1,
+                    "dmin": 15,
+                    "dmax": 20,
+                    "version": 2,
+                    "status": "active",
+                    "correction_id": 1,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:25"
+                }
+            ],
+            "deferred_job_ids": []
+        },
+        "close_summary": null
+    }
+}
+>>> POST /api/sessions/close
+HTTP 200
+{
+    "ok": true,
+    "message": "\u573a\u6b21 SS-0002 \u5df2\u6563\u573a\uff1b0 \u5355\u66f4\u6b63\u6309\u539f\u5165\u961f\u987a\u5e8f\u7eed\u529e\uff08\u9010\u5355\u6309\u5c4a\u65f6\u73b0\u573a\u590d\u6838\uff09",
+    "session": {
+        "id": 2,
+        "session_no": "SS-0002",
+        "status": "closed",
+        "opened_at": "2026-12-02 10:18:26",
+        "closed_at": "2026-12-02 10:18:26",
+        "projector_count": 3,
+        "completed_orders": 3,
+        "open_snapshot": {
+            "projectors": [
+                {
+                    "machine_no": 1,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 2,
+                    "lo": 0,
+                    "hi": 100,
+                    "created_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "machine_no": 3,
+                    "lo": 0,
+                    "hi": 24,
+                    "created_at": "2026-12-02 10:18:22"
+                }
+            ],
+            "completed_orders": [
+                {
+                    "order_no": "WO-0001",
+                    "machine_no": 1,
+                    "dispatch_gear": 44
+                },
+                {
+                    "order_no": "WO-0002",
+                    "machine_no": 2,
+                    "dispatch_gear": 34
+                },
+                {
+                    "order_no": "WO-0003",
+                    "machine_no": 3,
+                    "dispatch_gear": 24
+                }
+            ],
+            "seams": [
+                {
+                    "id": 1,
+                    "ordinal": 1,
+                    "a": 1,
+                    "b": 2,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 2,
+                    "ordinal": 2,
+                    "a": 2,
+                    "b": 3,
+                    "dmin": -10,
+                    "dmax": 10,
+                    "version": 1,
+                    "status": "active",
+                    "correction_id": null,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:22"
+                },
+                {
+                    "id": 3,
+                    "ordinal": 3,
+                    "a": 3,
+                    "b": 1,
+                    "dmin": 15,
+                    "dmax": 20,
+                    "version": 2,
+                    "status": "active",
+                    "correction_id": 1,
+                    "created_at": "2026-12-02 10:18:22",
+                    "updated_at": "2026-12-02 10:18:25"
+                }
+            ],
+            "deferred_job_ids": []
+        },
+        "close_summary": {
+            "resumed_pending_jobs": 0,
+            "pending_job_ids": [],
+            "pending_corrections": []
+        }
+    }
+}
+
+完成。浏览器打开 http://127.0.0.1:8136/docs 可在 Swagger UI 中手动复现以上每一步。

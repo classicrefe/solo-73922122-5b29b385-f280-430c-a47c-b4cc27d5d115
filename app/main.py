@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 
 from . import config, storage
 from .errors import DomainError
-from .schemas import CompleteIn, CorrectionIn, DispatchIn, ProjectorIn, ProjectorsBulkIn, ResetIn, SeamIn, SeamsBulkIn
+from .schemas import CompleteIn, CorrectionIn, DispatchIn, ProjectorIn, ProjectorsBulkIn, ResetIn, SeamIn, SeamsBulkIn, SessionCloseIn
 from .worker import CorrectionWorker
 
 logging.basicConfig(
@@ -39,6 +39,13 @@ async def lifespan(app: FastAPI):
     worker.start()
     app.state.worker = worker
     app.state.seeded_demo = seeded
+    lock_info = storage.startup_lock_info()
+    app.state.startup_lock_info = lock_info
+    if lock_info["active_session"] is not None:
+        log.info(
+            "restart: lock still effective, active session=%s, pending correction jobs=%s",
+            lock_info["active_session"]["session_no"], lock_info["pending_correction_jobs"],
+        )
     log.info(
         "%s v%s ready | db=%s reset=%s seed=%s recompute_delay=%.2fs",
         config.APP_NAME, config.APP_VERSION, config.DB_PATH,
@@ -59,7 +66,11 @@ app = FastAPI(
         "取离当前最近者；无解则提示且不发单；\n"
         "- 已发档位固定，重领返回原单；报完工不分先后、可重复；\n"
         "- 接缝更正先过「已发档位相容闸门」，不相容即退回（原接缝/工单照用），"
-        "相容则入队后台重算应用；领单与完工不等待更正算完。"
+        "相容则入队后台重算应用；领单与完工不等待更正算完。\n"
+        "- 开场/散场：值班员开场须场内至少一台投影机、每台均有完工工单且工单档位"
+        "满足当前机位范围与接缝公差，满足才发场次号，同一时间只放映一场；放映中"
+        "退回新增机位、录入接缝与全场重置，更正照常受理但一律到散场后才生效；"
+        "重启后在映锁继续有效；凭当前场次号散场后，更正按原入队顺序逐单复核续办。"
     ),
     lifespan=lifespan,
 )
@@ -111,7 +122,53 @@ def admin_reset(body: ResetIn) -> dict[str, Any]:
     if not body.confirm:
         raise DomainError(400, "CONFIRM_REQUIRED", "请在请求体中传 {\"confirm\": true} 以确认清空")
     storage.reset_all()
-    return {"ok": True, "message": "全场数据已清空（投影机、接缝、工单、更正、作业）"}
+    return {"ok": True, "message": "全场数据已清空（投影机、接缝、工单、更正、作业、场次）"}
+
+
+# ---------------------------------------------------------------- 场次：开场 / 散场
+
+@app.post("/api/sessions/open", tags=["sessions"], status_code=201,
+          summary="值班员开场：条件满足才发场次号（同一时间只放映一场）")
+def open_session() -> dict[str, Any]:
+    session = storage.open_session()
+    return {
+        "ok": True,
+        "message": (
+            f"开场成功：场次号 {session['session_no']}（{session['projector_count']} 台投影机、"
+            f"{session['completed_orders']} 张完工工单均已核对）"
+        ),
+        "session": session,
+    }
+
+
+@app.post("/api/sessions/close", tags=["sessions"], summary="凭当前场次号散场（旧号不能结束新场次）")
+def close_session(body: SessionCloseIn) -> dict[str, Any]:
+    session = storage.close_session(body.session_no)
+    resumed = (session["close_summary"] or {}).get("resumed_pending_jobs", 0)
+    return {
+        "ok": True,
+        "message": f"场次 {session['session_no']} 已散场；{resumed} 单更正按原入队顺序续办（逐单按届时现场复核）",
+        "session": session,
+    }
+
+
+@app.get("/api/sessions/active", tags=["sessions"], summary="查询当前在映场次（无则 404）")
+def get_active_session() -> dict[str, Any]:
+    session = storage.get_active_session()
+    if session is None:
+        raise DomainError(404, "NO_ACTIVE_SESSION", "当前没有在映场次")
+    return {"ok": True, "session": session}
+
+
+@app.get("/api/sessions", tags=["sessions"], summary="列出历史场次（最近在前）")
+def list_sessions() -> dict[str, Any]:
+    sessions = storage.list_sessions()
+    return {"ok": True, "count": len(sessions), "sessions": sessions}
+
+
+@app.get("/api/sessions/{session_id}", tags=["sessions"], summary="查询单场（含开场快照与散场续办摘要）")
+def get_session(session_id: int) -> dict[str, Any]:
+    return {"ok": True, "session": storage.get_session(session_id)}
 
 
 # ---------------------------------------------------------------- 投影机

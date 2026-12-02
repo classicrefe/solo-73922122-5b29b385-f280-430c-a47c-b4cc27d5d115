@@ -19,7 +19,7 @@ from typing import Any, Optional
 
 from . import config, demo
 from .errors import CorrectionRejected, DomainError
-from .solver import Projector, Seam, nearest_choice, conflict_report, solve_assignment
+from .solver import Projector, Seam, nearest_choice, conflict_report, solve_assignment, verify_assignment
 
 log = logging.getLogger("dome.storage")
 
@@ -93,6 +93,18 @@ CREATE TABLE IF NOT EXISTS jobs (
     finished_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS sessions (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_no       TEXT NOT NULL UNIQUE,
+    status           TEXT NOT NULL,  -- open | closed
+    opened_at        TEXT NOT NULL,
+    closed_at        TEXT,
+    projector_count  INTEGER NOT NULL,
+    completed_orders INTEGER NOT NULL,
+    open_snapshot    TEXT NOT NULL,
+    close_summary    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -118,10 +130,42 @@ def init_db() -> None:
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
+        # 先收敛可能残留的旧 WAL：旧版本进程崩溃/被强杀后，-wal 中可能带着
+        # 迁移前的页，若直接建新表，WAL 回放会把新表覆盖掉。
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         conn.executescript(SCHEMA)
+        _migrate(conn)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         conn.close()
     log.info("database initialized at %s", config.DB_PATH)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """对旧版本库做前向兼容：补齐缺失表（CREATE TABLE IF NOT EXISTS 只建新库）。
+
+    既有表的结构从未变更，新增能力均以新表承载，因此迁移只需补建缺失表。
+    """
+    existing = {r["name"] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    ).fetchall()}
+    if "sessions" not in existing:
+        conn.execute(
+            """
+            CREATE TABLE sessions (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_no       TEXT NOT NULL UNIQUE,
+                status           TEXT NOT NULL,
+                opened_at        TEXT NOT NULL,
+                closed_at        TEXT,
+                projector_count  INTEGER NOT NULL,
+                completed_orders INTEGER NOT NULL,
+                open_snapshot    TEXT NOT NULL,
+                close_summary    TEXT
+            )
+            """
+        )
+        log.info("migration: sessions table created on pre-existing database")
 
 
 # ---------------------------------------------------------------- 读取辅助
@@ -235,6 +279,37 @@ def job_out(r: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def session_out(r: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": r["id"],
+        "session_no": r["session_no"],
+        "status": r["status"],
+        "opened_at": r["opened_at"],
+        "closed_at": r["closed_at"],
+        "projector_count": r["projector_count"],
+        "completed_orders": r["completed_orders"],
+        "open_snapshot": json.loads(r["open_snapshot"]),
+        "close_summary": json.loads(r["close_summary"]) if r["close_summary"] else None,
+    }
+
+
+def get_active_session_row(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    """在映场次行；无在映场次返回 None。"""
+    return conn.execute("SELECT * FROM sessions WHERE status='open' ORDER BY id DESC LIMIT 1").fetchone()
+
+
+def require_no_active_session(conn: sqlite3.Connection, action: str) -> None:
+    """变更类操作的在映闸门：放映中只放行领单/完工/更正/查询。"""
+    row = get_active_session_row(conn)
+    if row is not None:
+        raise DomainError(
+            409,
+            "SESSION_ACTIVE",
+            f"场次 {row['session_no']} 正在放映：{action}须待散场后办理。",
+            details={"session_no": row["session_no"], "session_id": row["id"], "action": action},
+        )
+
+
 def _next_seq(conn: sqlite3.Connection, key: str) -> int:
     row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
     seq = int(row["value"]) + 1 if row else 1
@@ -252,6 +327,7 @@ def add_projectors(items: list[dict[str, int]]) -> list[dict[str, Any]]:
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        require_no_active_session(conn, "新增机位")
         existing = {r["machine_no"] for r in conn.execute("SELECT machine_no FROM projectors").fetchall()}
         total = len(existing)
         seen_batch: set[int] = set()
@@ -288,6 +364,7 @@ def add_seams(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        require_no_active_session(conn, "录入接缝")
         pnos = {r["machine_no"] for r in conn.execute("SELECT machine_no FROM projectors").fetchall()}
         if not pnos:
             raise DomainError(409, "NO_PROJECTORS", "尚未录入任何投影机，请先录入投影机档位范围")
@@ -426,6 +503,8 @@ def state_snapshot() -> dict[str, Any]:
             "orders": [order_out(r) for r in conn.execute("SELECT * FROM orders ORDER BY id").fetchall()],
             "corrections": [correction_out(r) for r in conn.execute("SELECT * FROM corrections ORDER BY id DESC").fetchall()[:50]],
             "jobs": [job_out(r) for r in conn.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 50").fetchall()],
+            "active_session": session_out(r) if (r := get_active_session_row(conn)) is not None else None,
+            "sessions": [session_out(r) for r in conn.execute("SELECT * FROM sessions ORDER BY id DESC LIMIT 20").fetchall()],
         }
     finally:
         conn.close()
@@ -547,6 +626,228 @@ def complete_order(order_id: Optional[int] = None, machine_no: Optional[int] = N
     except Exception:
         conn.rollback()
         raise
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- 场次：开场 / 散场 / 查询
+
+def _check_opening_conditions(conn: sqlite3.Connection) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[int, int]]:
+    """开场条件核对：至少一台投影机；每台都有完工工单；工单档位满足机位范围与接缝公差。
+
+    返回 (投影机列表, 完工工单列表, 完工固定档)；条件不满足抛 DomainError。
+    """
+    projector_rows = conn.execute("SELECT * FROM projectors ORDER BY machine_no").fetchall()
+    if not projector_rows:
+        raise DomainError(409, "OPEN_NO_PROJECTOR", "开场条件不满足：场内至少要有一台投影机")
+
+    completed_rows = conn.execute(
+        "SELECT * FROM orders WHERE status='completed' ORDER BY machine_no"
+    ).fetchall()
+    if not completed_rows:
+        raise DomainError(
+            409, "OPEN_NO_COMPLETED_ORDER",
+            "开场条件不满足：每台投影机都要有已完工工单，当前没有任何完工工单",
+        )
+
+    completed_machines = {r["machine_no"] for r in completed_rows}
+    missing = sorted({r["machine_no"] for r in projector_rows} - completed_machines)
+    if missing:
+        raise DomainError(
+            409, "OPEN_NOT_ALL_COMPLETED",
+            f"开场条件不满足：{len(missing)} 台投影机尚无完工工单，须每台都已完工才能开场",
+            details={"missing_machine_nos": missing},
+        )
+
+    projectors = load_projectors(conn)
+    seams = load_active_seams(conn)
+    assignment = {r["machine_no"]: int(r["dispatch_gear"]) for r in completed_rows}
+
+    # 「工单档位须满足当前的机位范围和接缝公差」：逐条范围 + 逐条接缝差值复核。
+    violations = verify_assignment(assignment, projectors, seams)
+    conflict = conflict_report(projectors, seams, assignment)
+    if conflict is not None and not violations:
+        violations.append(conflict["message"])
+    if violations:
+        raise DomainError(
+            409, "OPEN_GEAR_CHECK_FAILED",
+            "开场条件不满足：完工工单档位与当前机位范围/接缝公差不一致，核对未通过",
+            details={"violations": violations, "conflict": conflict},
+        )
+    return [projector_out(r) for r in projector_rows], [order_out(r) for r in completed_rows], assignment
+
+
+def open_session() -> dict[str, Any]:
+    """值班员开场：条件全部满足才发场次号；同一时间只放映一场。
+
+    开场不等待任何后台更正算完；若恰有更正作业在重算（running/applying），
+    在同一事务内退回 pending/accepted，放映期间一律不生效，散场后按原序续办。
+    """
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        active = get_active_session_row(conn)
+        if active is not None:
+            raise DomainError(
+                409, "SESSION_ALREADY_OPEN",
+                f"场次 {active['session_no']} 正在放映：同一时间只放映一场，请先凭当前场次号散场",
+                details={"session_no": active["session_no"]},
+            )
+
+        projectors, completed, _assignment = _check_opening_conditions(conn)
+
+        # 已在重算中的作业退回队列：放映中不生效，散场后按届时现场重新复核。
+        deferred_jobs = conn.execute(
+            "SELECT id, ref_id FROM jobs WHERE status='running' AND job_type='correction_apply'"
+        ).fetchall()
+        if deferred_jobs:
+            conn.execute(
+                "UPDATE jobs SET status='pending', started_at=NULL "
+                "WHERE status='running' AND job_type='correction_apply'"
+            )
+            conn.execute("UPDATE corrections SET status='accepted' WHERE status='applying'")
+            log.info("open session: %d in-flight correction job(s) deferred to pending", len(deferred_jobs))
+
+        seq = _next_seq(conn, "session_seq")
+        session_no = f"SS-{seq:04d}"
+        ts = now_ts()
+        snapshot = {
+            "projectors": projectors,
+            "completed_orders": [
+                {"order_no": o["order_no"], "machine_no": o["machine_no"], "dispatch_gear": o["dispatch_gear"]}
+                for o in completed
+            ],
+            "seams": [seam_out(r) for r in conn.execute(
+                "SELECT * FROM seams WHERE status='active' ORDER BY ordinal, id").fetchall()],
+            "deferred_job_ids": [int(r["id"]) for r in deferred_jobs],
+        }
+        cur = conn.execute(
+            "INSERT INTO sessions(session_no, status, opened_at, projector_count, completed_orders, open_snapshot) "
+            "VALUES(?, 'open', ?, ?, ?, ?)",
+            (session_no, ts, len(projectors), len(completed), json.dumps(snapshot, ensure_ascii=False)),
+        )
+        sid = int(cur.lastrowid)
+        row = conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+        conn.commit()
+        log.info("session %s opened with %d projectors, %d completed orders",
+                 session_no, len(projectors), len(completed))
+        return session_out(row)
+    except DomainError:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def close_session(session_no: str) -> dict[str, Any]:
+    """凭当前场次号散场；旧场次号不能结束新场次。
+
+    散场只解除在映锁并记录队列摘要；pending 更正作业由 worker 按原入队顺序
+    （jobs.id 升序）自动续办，逐单按届时现场最新数据复核。
+    """
+    conn = connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        active = get_active_session_row(conn)
+        if active is None:
+            raise DomainError(409, "NO_ACTIVE_SESSION", "当前没有在映场次，无需散场")
+        if active["session_no"] != session_no:
+            raise DomainError(
+                409, "SESSION_NO_MISMATCH",
+                f"场次号 {session_no} 不是当前在映场次（当前为 {active['session_no']}），旧号不能结束新场次",
+                details={"provided": session_no, "current": active["session_no"]},
+            )
+
+        pending_jobs = conn.execute(
+            "SELECT id, ref_id FROM jobs WHERE status='pending' AND job_type='correction_apply' ORDER BY id"
+        ).fetchall()
+        pending_corr = conn.execute(
+            "SELECT id, correction_no, target_seam_id FROM corrections "
+            "WHERE id IN (SELECT ref_id FROM jobs WHERE status='pending' AND job_type='correction_apply') "
+            "ORDER BY id"
+        ).fetchall()
+        ts = now_ts()
+        summary = {
+            "resumed_pending_jobs": len(pending_jobs),
+            "pending_job_ids": [int(r["id"]) for r in pending_jobs],
+            "pending_corrections": [
+                {"id": int(r["id"]), "correction_no": r["correction_no"], "target_seam_id": int(r["target_seam_id"])}
+                for r in pending_corr
+            ],
+        }
+        conn.execute(
+            "UPDATE sessions SET status='closed', closed_at=?, close_summary=? WHERE id=?",
+            (ts, json.dumps(summary, ensure_ascii=False), active["id"]),
+        )
+        row = conn.execute("SELECT * FROM sessions WHERE id=?", (active["id"],)).fetchone()
+        conn.commit()
+        log.info("session %s closed; %d correction job(s) resume in queue order",
+                 session_no, len(pending_jobs))
+        return session_out(row)
+    except DomainError:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_active_session() -> Optional[dict[str, Any]]:
+    conn = connect()
+    try:
+        row = get_active_session_row(conn)
+        return session_out(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def get_session(session_id: int) -> dict[str, Any]:
+    conn = connect()
+    try:
+        r = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if r is None:
+            raise DomainError(404, "SESSION_NOT_FOUND", f"场次 #{session_id} 不存在")
+        return session_out(r)
+    finally:
+        conn.close()
+
+
+def list_sessions(limit: int = 50) -> list[dict[str, Any]]:
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT * FROM sessions ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [session_out(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def startup_lock_info() -> dict[str, Any]:
+    """重启后汇报：在映锁是否仍有效、待办更正作业数量。"""
+    conn = connect()
+    try:
+        active = get_active_session_row(conn)
+        pending = conn.execute(
+            "SELECT COUNT(*) AS c FROM jobs WHERE status='pending' AND job_type='correction_apply'"
+        ).fetchone()["c"]
+        running = conn.execute(
+            "SELECT COUNT(*) AS c FROM jobs WHERE status='running' AND job_type='correction_apply'"
+        ).fetchone()["c"]
+        return {
+            "active_session": session_out(active) if active is not None else None,
+            "pending_correction_jobs": int(pending),
+            "running_correction_jobs": int(running),
+        }
     finally:
         conn.close()
 
@@ -677,10 +978,17 @@ def submit_correction(
 # ---------------------------------------------------------------- 后台 worker
 
 def claim_pending_job() -> Optional[dict[str, Any]]:
-    """认领一个待处理作业（短事务）。无作业返回 None。"""
+    """认领一个待处理作业（短事务）。无作业或放映中均返回 None。
+
+    在映期间更正作业一律不认领（含进程重启后仍处于 pending 的作业），
+    保证「已在重算的也得等到散场才能生效」。
+    """
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        if get_active_session_row(conn) is not None:
+            conn.commit()
+            return None
         row = conn.execute(
             "SELECT * FROM jobs WHERE status='pending' ORDER BY id LIMIT 1"
         ).fetchone()
@@ -745,6 +1053,18 @@ def run_correction_job(job_id: int) -> None:
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
+        # 放映锁优先于应用：重算期间开场（或重启后仍在映），本单退回待办，
+        # 已算结果丢弃；散场后续办时按届时现场重新复核。
+        active = get_active_session_row(conn)
+        if active is not None:
+            conn.execute(
+                "UPDATE jobs SET status='pending', started_at=NULL WHERE id=?", (job_id,)
+            )
+            conn.execute("UPDATE corrections SET status='accepted' WHERE id=?", (corr["id"],))
+            conn.commit()
+            log.info("job %s correction %s deferred: session %s active; will resume after closing",
+                     job_id, corr["id"], active["session_no"])
+            return
         target = conn.execute("SELECT * FROM seams WHERE id=? AND status='active'", (target_id,)).fetchone()
         if target is None:
             raise DomainError(404, "SEAM_NOT_FOUND", f"接缝 #{target_id} 已不存在")
@@ -817,7 +1137,8 @@ def reset_all() -> None:
     conn = connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        for table in ("corrections", "jobs", "orders", "seams", "projectors", "meta"):
+        require_no_active_session(conn, "全场重置")
+        for table in ("corrections", "jobs", "orders", "seams", "projectors", "sessions", "meta"):
             conn.execute(f"DELETE FROM {table}")
         conn.execute("DELETE FROM sqlite_sequence")
         conn.commit()

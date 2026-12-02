@@ -77,3 +77,7 @@ class CorrectionIn(BaseModel):
 
 class ResetIn(BaseModel):
     confirm: bool = Field(default=False, description="必须为 true 才执行清空")
+
+
+class SessionCloseIn(BaseModel):
+    session_no: str = Field(min_length=1, max_length=64, description="当前在映场次号（如 SS-0001）；旧号不能结束新场次")
